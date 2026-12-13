@@ -26,5 +26,8 @@
   "observability": {
     "enabled": false
   },
-  "keep_vars": true
+  "keep_vars": true,
+  "compatibility_flags": [
+    "fetch_redirect_error"
+  ]
 }
