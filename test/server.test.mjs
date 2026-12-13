@@ -1,0 +1,7 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer,validEmail,project,lookupStatus} from '../server.mjs';
+test('email validation',()=>{assert.equal(validEmail('a@example.com'),true);assert.equal(validEmail('bad'),false);assert.equal(validEmail(null),false);});
+test('provider errors never become no matches',()=>{assert.equal(lookupStatus(404),'no_matches');for(const s of [401,403,429,500,503])assert.equal(lookupStatus(s),'unavailable');});
+test('projection does not include raw credentials or HTML description',()=>{assert.deepEqual(project({Name:'Demo',DataClasses:['Emails'],Password:'secret',Description:'<script>'}),{name:'Demo',title:'Demo',domain:'',date:'',count:0,classes:['Emails'],verified:false});});
+test('HTTP smoke: home, disabled live lookup, consent',async()=>{const old=process.env.ENABLE_LIVE_LOOKUP;process.env.ENABLE_LIVE_LOOKUP='false';const s=createServer();await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+s.address().port;try{const home=await fetch(base);assert.equal(home.status,200);assert.match(await home.text(),/MABRIG/);const post=body=>fetch(base+'/api/check',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});assert.equal((await post({email:'a@example.com',consent:false})).status,400);assert.equal((await post({email:'a@example.com',consent:true})).status,503);}finally{if(old===undefined)delete process.env.ENABLE_LIVE_LOOKUP;else process.env.ENABLE_LIVE_LOOKUP=old;await new Promise(resolve=>s.close(resolve));}});
