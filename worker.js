@@ -5,7 +5,7 @@ let handler;
 const headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
 export default {async fetch(request,env){
  const url=new URL(request.url),path=url.pathname;
- if(path==='/api/status')return Response.json({version:'2.1.0-preview',proxyAvailable:true,ownershipRequired:true,verificationReady:configured(env)&&hostAllowed(url.hostname,env)&&Boolean(env.VERIFICATION_GATE),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null},{headers});
+ if(path==='/api/status')return Response.json({version:'2.1.1',proxyAvailable:true,ownershipRequired:true,verificationReady:configured(env)&&hostAllowed(url.hostname,env)&&Boolean(env.VERIFICATION_GATE),turnstileSiteKey:env.TURNSTILE_SITE_KEY||null},{headers});
  if(path==='/api/check'||path==='/api/verify/start'){
   if(!configured(env)||!env.VERIFICATION_GATE||!hostAllowed(url.hostname,env))return Response.json({message:'Email verification is not configured. No lookup was made.'},{status:503,headers});
   return env.VERIFICATION_GATE.get(env.VERIFICATION_GATE.idFromName('global-v1')).fetch(request);
