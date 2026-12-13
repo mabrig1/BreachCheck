@@ -1,22 +1,50 @@
-# MABRIG BreachCheck
+# MABRIG BreachCheck v2
 
-A portable reconstruction of the private MABRIG BreachCheck preview, not its exact source export. Original preview: https://mabrig-breachcheck.mabrig.chatgpt.site
+Email breach checks now work without a paid API key. The previous static deployment returned 404 for `/api/check`; its Node-only backend also required an enabled HIBP subscription. This release provides both a static-compatible free path and Cloudflare Pages Functions.
 
-## Run
+## Run and deploy
 
-Requires Node.js 22 or newer. No external npm dependencies.
+Node.js 22+; no npm dependencies.
 
 ```sh
 npm test
 npm start
 ```
 
-Open http://localhost:3000. The fictional sample report works without credentials. The public breach catalogue retrieves metadata from Have I Been Pwned; it cannot identify whether an email was affected. The application does not ship the preview's historical catalogue snapshot.
+### Cloudflare Pages (recommended for fallback and caching)
 
-To enable live self-checks, copy .env.example to .env, set HIBP_API_KEY to your authorized subscription key and ENABLE_LIVE_LOOKUP=true, then run `node --env-file=.env server.mjs`. Never commit the key. Live lookups disclose the supplied email to HIBP; no results is not proof of safety.
+Connect this repository, select `main`, use build command `npm run build` and output directory `public`. Keep the `functions` directory at the repository root. The Pages Function serves `/api/status`, `/api/check`, and `/api/catalogue`. No secret is required for XposedOrNot, LeakCheck Public, or Pwned Passwords.
 
-## Deployment and privacy
+A Git-integrated Pages deployment or Wrangler deployment is required for Functions. Drag-and-drop of `public` alone only enables the static features. Confirm `/api/status` returns JSON with `proxyAvailable:true` after deploying. Do not publish the repository root as static files.
 
-Deploy this Node service behind HTTPS. For public production use, configure a shared rate limiter, anti-bot controls, and email ownership verification before enabling live lookups. The included in-memory limiter is only a single-process development safeguard and does not replace those controls. Configure proxies not to log request bodies. No bulk endpoint, database, raw leaked credentials or email history is included. Provider errors never become a clean result. The original ChatGPT preview is unchanged.
+### Static hosting
 
-Breach data is provided by [Have I Been Pwned](https://haveibeenpwned.com/), subject to its [API terms](https://haveibeenpwned.com/API/v3) and attribution requirements. MABRIG BreachCheck is independent of HIBP.
+Publish the contents of `public`. Free email checks call XposedOrNot directly and the password checker uses Pwned Passwords directly. This works without `/api/check`. LeakCheck fallback and server memory caching are disabled until the backend is detected: LeakCheck's public endpoint did not return a browser CORS header during verification.
+
+### Optional HIBP subscription
+
+Set `HIBP_API_KEY` as a server-side secret and `ENABLE_LIVE_LOOKUP=true`. For Node, use `node --env-file=.env server.mjs`. For Pages, configure production environment variables and redeploy. Never put an API key in HTML/JavaScript. HIBP is an explicit provider choice, not a silent fallback.
+
+## Lookup flow
+
+1. The visitor confirms they own or are authorized to check the email.
+2. When `/api/status` confirms the proxy, the browser POSTs to `/api/check`; otherwise the free XposedOrNot request is made directly from the browser.
+3. XposedOrNot is queried with `details=true` for breach names and data categories.
+4. Only if the visitor opted in and XposedOrNot returns HTTP 429, the server makes one LeakCheck Public request using the documented first 24 hex characters of SHA-256(email). That hash is still an identifier, not guaranteed anonymity.
+5. The result names its actual provider. LeakCheck fields are shown as an aggregate across matching sources, never falsely attached to every individual incident.
+
+## Cache and limits
+
+Optional one-hour in-memory caching stores projected results, not raw email addresses. Keys use a nonextractable, randomly generated per-process HMAC-SHA-256 key. Cache entries are limited to 200 and expire within one hour (or sooner if the process/isolate is evicted). Failed requests are never cached. Fallback permission is part of the cache key.
+
+This is not a durable or distributed cache. Serverless instances can each make upstream requests. The proxy's visitors can share a provider-facing IP; a proxy does not eliminate upstream quotas. The app's in-memory limiter permits 3 requests/minute per client and 10/minute per instance. For high traffic, add a coordinated limiter/cache and a suitable commercial plan; do not rotate IPs to evade limits.
+
+## Password checks
+
+Web Crypto calculates SHA-1 locally, only on submit. Only five hexadecimal hash characters are sent to Pwned Passwords with `Add-Padding:true`. The suffix is compared locally. The input is immediately cleared. There is no password backend endpoint, database, analytics, or browser persistence. The full password/hash is never sent by this checker. A no-match result does not mean a password is strong.
+
+## Validation
+
+`npm test` covers strict provider response parsing, the upstream XON failure/404 distinction, no-match handling, opt-in 429 fallback, aggregate LeakCheck fields, hash-only requests, cache isolation, rate limits, consent, origin checks, optional HIBP, Pages routing and Node HTTP responses. `npm run build` checks JavaScript syntax.
+
+See [API providers and source references](docs/API_PROVIDERS.md). This is an independent project; provider datasets are not included in these repositories.

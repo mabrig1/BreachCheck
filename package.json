@@ -1,6 +1,6 @@
 {
   "name": "mabrig-breachcheck",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,6 +8,8 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "dev": "node server.mjs",
+    "build": "node --check server.mjs && node --check public/app.js && node --check public/breach-client.js"
   }
 }
