@@ -1,4 +1,4 @@
-import {checkXon,getPublicCatalogue,checkPassword} from './breach-client.js';
+import {getPublicCatalogue,checkPassword} from './breach-client.js';
 const $=id=>document.getElementById(id);
 const demo=[{title:'Example Shop (fictional)',domain:'example.invalid',date:'2024-01-01',count:12000,classes:['Email addresses','Passwords'],verified:false},{title:'Example Forum (fictional)',domain:'example.invalid',date:'2025-02-01',count:5000,classes:['Email addresses','Usernames'],verified:false}];
 function node(tag,text){const n=document.createElement(tag);n.textContent=text;return n;}
@@ -8,36 +8,16 @@ function showResults(){render($('records'),resultRecords.slice(0,resultShown));$
 function result(title,message,records=[]){$('result').hidden=false;$('result-title').textContent=title;$('result-message').textContent=message;resultRecords=records;resultShown=12;showResults();$('result').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'start'});}
 $('results-more').addEventListener('click',()=>{resultShown+=12;showResults();});
 $('demo').addEventListener('click',()=>result('Sample report — fictional data','These invented examples are not linked to any searched email.',demo));
-let hibpReady=false,proxyReady=false,lastCheck=0;
-const statusReady=fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(5000)}).then(async r=>{if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))return;const data=await r.json();proxyReady=data.proxyAvailable===true;$('transport').textContent=proxyReady?'Serverless proxy connected. Optional fallback and one-hour memory caching are available.':'Direct free checks available.';$('fallback').disabled=!proxyReady;$('cache').disabled=!proxyReady;hibpReady=data.hibpAvailable===true;$('hibp-option').disabled=!hibpReady;$('hibp-option').textContent=hibpReady?'Have I Been Pwned — configured subscription':'Have I Been Pwned — requires server API key';}).catch(()=>{}).finally(()=>{if(!proxyReady)$('transport').textContent='Static hosting mode: free email and password checks work directly. Fallback and caching require the serverless API.';});
-$('provider').addEventListener('change',()=>{$('consent').checked=false;$('provider-name').textContent=$('provider').value==='hibp'?'Have I Been Pwned':'XposedOrNot';});
-$('check').addEventListener('submit',async e=>{
- e.preventDefault();if(!$('consent').checked)return;
- if(Date.now()-lastCheck<1500){result('Please wait a moment','Allow a little time between checks.');return;}lastCheck=Date.now();
- const button=e.currentTarget.querySelector('button'),provider=$('provider').value;button.disabled=true;$('demo').disabled=true;$('provider').disabled=true;
- result('Checking exposure…','Querying '+(provider==='hibp'?'Have I Been Pwned':'XposedOrNot')+'. Your email is not saved by this app.');
- try{
-  let data;
-  if(provider==='xon'){
-   await statusReady;
-   if(proxyReady){
-    const r=await fetch('/api/check',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(40000),body:JSON.stringify({email:$('email').value,consent:true,provider:'xon',allowFallback:$('fallback').checked,allowCache:$('cache').checked})});
-    if(!r.headers.get('content-type')?.includes('application/json'))throw Error('The proxy is unavailable. Please reload and try again.');
-    data=await r.json();if(!r.ok)throw Error(data.message||'Search unavailable.');
-   }else{data=await checkXon($('email').value);}
-  }
-  else{
-   if(!hibpReady)throw Error('HIBP is not configured. Choose the free XposedOrNot option.');
-   const response=await fetch('/api/check',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(20000),body:JSON.stringify({email:$('email').value,consent:true,provider:'hibp'})});
-   if(!response.headers.get('content-type')?.includes('application/json'))throw Error('The HIBP server route is unavailable. Choose XposedOrNot for a free check.');
-   data=await response.json();if(!response.ok)throw Error(data.message||'Search unavailable');
-  }
-  if(data.status==='no_matches')result('No publicly disclosable matches',(data.notice?data.notice+' ':'')+data.provider+' returned no public matches. Hidden/private records and unknown breaches may exist. This is not proof that your account is safe.');
-  else if(data.status==='matches')result('Known exposure found',(data.notice?data.notice+' ':'')+data.records.length+' breach source(s) returned by '+data.provider+'. '+(data.aggregateClasses?.length?'Exposed categories across ALL matching sources: '+data.aggregateClasses.join(', ')+'. These categories are not mapped to individual sources. ':'Categories describe incidents, not every field exposed for your account. ')+(data.cached?'Cached result from '+new Date(data.checkedAt).toLocaleString()+'.':''),data.records);
-  else throw Error('Unexpected provider result. No conclusion can be drawn.');
- }catch(err){result('Search unavailable',err.name==='TimeoutError'?'The provider timed out. No conclusion can be drawn.':err.message||'Try again later. No conclusion can be drawn.');}
- finally{button.disabled=false;$('demo').disabled=false;$('provider').disabled=false;}
-});
+let challengeId=null,verifiedEmail='',token='',widget=null;
+const send=$('send-code'),check=$('check-exposure'),code=$('verification-code'),email=$('email'),consent=$('consent');
+let busy=false;
+function controls(){send.disabled=busy||!token||!consent.checked||!email.validity.valid;check.disabled=busy||!challengeId||!consent.checked||email.value.trim().toLowerCase()!==verifiedEmail;code.disabled=!challengeId;}
+function invalidate(){challengeId=null;verifiedEmail='';code.value='';controls();}
+email.addEventListener('input',invalidate);consent.addEventListener('change',()=>{if(!consent.checked)invalidate();controls();});
+async function request(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(35000),body:JSON.stringify(body)});if(!r.headers.get('content-type')?.includes('application/json'))throw Error('Verification unavailable. No conclusion can be drawn.');const d=await r.json();if(!r.ok)throw Error(d.message||'Verification unavailable.');return d;}
+fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(5000)}).then(async r=>{if(!r.ok)throw Error();const d=await r.json();if(!d.ownershipRequired||!d.verificationReady||!d.turnstileSiteKey)throw Error();const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.onload=()=>{widget=window.turnstile.render('#turnstile',{sitekey:d.turnstileSiteKey,action:'breach_verify',callback:t=>{token=t;controls();},'expired-callback':()=>{token='';controls();},'error-callback':()=>{token='';controls();}});};s.onerror=()=>{$('transport').textContent='Security challenge unavailable.';};document.head.append(s);$('transport').textContent='Email ownership verification required.';}).catch(()=>{$('transport').textContent='Secure email verification is unavailable. Email lookup is disabled; password checks remain available.';});
+send.addEventListener('click',async()=>{if(send.disabled)return;const address=email.value.trim().toLowerCase();invalidate();busy=true;controls();try{const d=await request('/api/verify/start',{email:address,consent:true,token});if(email.value.trim().toLowerCase()===address&&consent.checked){challengeId=d.challengeId;verifiedEmail=address;result('Check your inbox','Enter the one-time code sent to your address.');}}catch(e){result('Verification unavailable',e.message);}finally{busy=false;token='';if(widget!==null)window.turnstile.reset(widget);controls();}});
+$('check').addEventListener('submit',async e=>{e.preventDefault();if(check.disabled)return;busy=true;controls();try{const data=await request('/api/check',{email:verifiedEmail,consent:true,challengeId,code:code.value.trim().toLowerCase()});invalidate();if(data.status==='no_matches')result('No publicly disclosable matches','XposedOrNot returned no public matches. Unknown or private records may exist. This is not proof of safety.');else if(data.status==='matches')result('Known exposure found',data.records.length+' breach source(s) returned by XposedOrNot. Change reused passwords, enable MFA and review account activity.',data.records);else throw Error('Unexpected provider response. No conclusion can be drawn.');}catch(e){result('Verification or search unavailable',e.message||'No conclusion can be drawn.');}finally{busy=false;code.value='';controls();}});
 let catalogue=[],shown=24;
 function filter(){const q=$('filter').value.toLowerCase();const matching=catalogue.filter(b=>[b.title,b.domain,...b.classes].join(' ').toLowerCase().includes(q));render($('catalogue'),matching.slice(0,shown));$('more').hidden=matching.length<=shown;$('catalogue-count').textContent=matching.length+' matching records';}
 $('load').addEventListener('click',async()=>{const button=$('load');button.disabled=true;$('catalogue-status').textContent='Loading public catalogue…';try{const d=await getPublicCatalogue();catalogue=d.records;$('filter').disabled=false;$('catalogue-status').textContent=catalogue.length+' public HIBP records · Retrieved '+new Date(d.asOf).toLocaleString();shown=24;filter();}catch(e){$('catalogue-status').textContent=e.message||'Catalogue unavailable';}finally{button.disabled=false;}});
