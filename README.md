@@ -11,9 +11,13 @@ npm test
 npm start
 ```
 
-### Cloudflare Pages (recommended for fallback and caching)
+### Cloudflare Workers (the current production host)
 
-Connect this repository, select `main`, use build command `npm run build` and output directory `public`. Keep the `functions` directory at the repository root. The Pages Function serves `/api/status`, `/api/check`, and `/api/catalogue`. No secret is required for XposedOrNot, LeakCheck Public, or Pwned Passwords.
+The existing `breachcheck` Workers Builds GitHub integration deploys `main`. `wrangler.jsonc` defines `worker.js` and the `public` assets directory. API requests invoke the Worker; other requests serve static assets. Build with `npm run build` and deploy with `npx wrangler deploy`. The app uses no paid API key by default. Confirm `/api/status` returns version `2.0.0` with `proxyAvailable:true`.
+
+### Cloudflare Pages (alternative deployment)
+
+Use `wrangler.pages.jsonc` as the Pages configuration instead of the Workers configuration. For a Pages Git integration, rename that file to `wrangler.jsonc` on its deployment branch, select build command `npm run build` and output directory `public`. Keep the `functions` directory at the repository root. The Pages Function serves `/api/status`, `/api/check`, and `/api/catalogue`. No secret is required for XposedOrNot, LeakCheck Public, or Pwned Passwords.
 
 A Git-integrated Pages deployment or Wrangler deployment is required for Functions. Drag-and-drop of `public` alone only enables the static features. Confirm `/api/status` returns JSON with `proxyAvailable:true` after deploying. Do not publish the repository root as static files.
 

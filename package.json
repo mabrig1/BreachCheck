@@ -10,6 +10,6 @@
     "start": "node server.mjs",
     "test": "node --test",
     "dev": "node server.mjs",
-    "build": "node --check server.mjs && node --check public/app.js && node --check public/breach-client.js"
+    "build": "node --check worker.js && node --check lib/api.mjs && node --check server.mjs && node --check public/app.js && node --check public/breach-client.js"
   }
 }
